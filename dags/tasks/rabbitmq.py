@@ -1,4 +1,10 @@
+import collections
+import collections.abc
 import json
+
+if not hasattr(collections, "Callable"):
+    collections.Callable = collections.abc.Callable
+
 from airflow.decorators import task
 from eea.rabbitmq.client import RabbitMQConnector
 

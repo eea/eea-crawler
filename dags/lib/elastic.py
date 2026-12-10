@@ -37,10 +37,14 @@ def search(
         encoded = urlencode({k: _format_query_value(v) for k, v in query.items()})
         full_path = f"{full_path}?{encoded}"
 
-    req_kwargs = {"body": body}
-    if headers is not None:
-        req_kwargs["headers"] = headers
-    return es.transport.perform_request("POST", full_path, **req_kwargs).body
+    req_headers = {"Accept": "application/json"}
+    if body is not None:
+        req_headers["Content-Type"] = "application/json"
+    if headers:
+        req_headers.update(headers)
+    return es.transport.perform_request(
+        "POST", full_path, body=body, headers=req_headers
+    ).body
 
 
 def backup_index(es, index, sufix="backup"):
