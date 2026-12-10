@@ -1,36 +1,31 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+
 from tenacity import retry, wait_exponential, stop_after_attempt
 
-from airflow.utils.session import provide_session
-from airflow.utils import timezone
-from airflow.models import DagRun
-from airflow.utils.types import DagRunType
-from airflow.api.common.experimental.trigger_dag import (
-    trigger_dag as trigger_dag_original,
-)
+from lib.airflow_api import get_api_session
 
 
 @retry(wait=wait_exponential(), stop=stop_after_attempt(5))
-def trigger_dag_with_retry(trigger_dag_id, item, pool_name, session):
+def trigger_dag_with_retry(trigger_dag_id, item, pool_name=None):
+    base_url, session = get_api_session()
     delay = 2000
-    execution_date = timezone.utcnow() + timedelta(microseconds=delay)
-    run_id = DagRun.generate_run_id(DagRunType.MANUAL, execution_date)
+    execution_date = datetime.now(timezone.utc) + timedelta(microseconds=delay)
+    run_id = f"manual__{execution_date.isoformat()}"
 
-    dag_run = trigger_dag_original(
-        dag_id=trigger_dag_id,
-        run_id=run_id,
-        conf={"item": item},
-        execution_date=execution_date,
-        replace_microseconds=False,
+    payload = {
+        "dag_run_id": run_id,
+        "logical_date": execution_date.isoformat(),
+        "conf": {"item": item},
+    }
+    resp = session.post(
+        f"{base_url}/api/v2/dags/{quote(trigger_dag_id, safe='')}/dagRuns",
+        json=payload,
+        timeout=30,
     )
-
-    tis = dag_run.get_task_instances()
-    for ti in tis:
-        ti.pool = pool_name
-        session.add(ti)
-        print(f"ti: {ti}")
+    resp.raise_for_status()
+    return resp.json()
 
 
-@provide_session
-def trigger_dag(trigger_dag_id, item, pool_name, session):
-    return trigger_dag_with_retry(trigger_dag_id, item, pool_name, session)
+def trigger_dag(trigger_dag_id, item, pool_name=None, session=None):
+    return trigger_dag_with_retry(trigger_dag_id, item, pool_name)

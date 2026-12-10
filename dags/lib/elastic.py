@@ -1,98 +1,69 @@
 from datetime import datetime
+from urllib.parse import urlencode
 from elasticsearch.exceptions import RequestError
-from elasticsearch.client.utils import query_params
 from elasticsearch import Elasticsearch
-
-import json
 
 BLOCK_WRITE_TRUE = {"settings": {"index.blocks.write": True}}
 BLOCK_WRITE_FALSE = {"settings": {"index.blocks.write": False}}
 SKIP_IN_PATH = ["", None, "None"]
 
 
-@query_params(
-    "_source",
-    "_source_excludes",
-    "_source_includes",
-    "allow_no_indices",
-    "allow_partial_search_results",
-    "analyze_wildcard",
-    "analyzer",
-    "batched_reduce_size",
-    "ccs_minimize_roundtrips",
-    "default_operator",
-    "df",
-    "docvalue_fields",
-    "expand_wildcards",
-    "explain",
-    "from_",
-    "ignore_throttled",
-    "ignore_unavailable",
-    "lenient",
-    "max_concurrent_shard_requests",
-    "pre_filter_shard_size",
-    "preference",
-    "q",
-    "request_cache",
-    "rest_total_hits_as_int",
-    "routing",
-    "scroll",
-    "search_type",
-    "seq_no_primary_term",
-    "size",
-    "sort",
-    "stats",
-    "stored_fields",
-    "suggest_field",
-    "suggest_mode",
-    "suggest_size",
-    "suggest_text",
-    "terminate_after",
-    "timeout",
-    "track_scores",
-    "track_total_hits",
-    "typed_keys",
-    "version",
-)
+def _format_query_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (list, tuple, set)):
+        return ",".join(str(v) for v in value)
+    return str(value)
+
+
 def search(
-    es, body=None, index="", doc_type=None, params=[], headers=None, path=None
+    es, body=None, index="", doc_type=None, params=None, headers=None, path=None, **kwargs
 ):
     """customized search for elastic endpoints that are published in a path"""
+    query = dict(params) if isinstance(params, dict) else {}
+    for k, v in kwargs.items():
+        if v is not None:
+            query[k] = v
     # from is a reserved word so it cannot be used, use from_ instead
-    if "from_" in params:
-        params["from"] = params.pop("from_")
+    if "from_" in query:
+        query["from"] = query.pop("from_")
+
     path = f"{path}/{index}"
     path = "/".join(
         [part for part in path.split("/") if part not in SKIP_IN_PATH]
     )
     full_path = f"/{path}/_search"
+    if query:
+        encoded = urlencode({k: _format_query_value(v) for k, v in query.items()})
+        full_path = f"{full_path}?{encoded}"
 
-    return es.transport.perform_request(
-        "POST", full_path, params=params, headers=headers, body=body
-    )
+    req_kwargs = {"body": body}
+    if headers is not None:
+        req_kwargs["headers"] = headers
+    return es.transport.perform_request("POST", full_path, **req_kwargs).body
 
 
 def backup_index(es, index, sufix="backup"):
     bu_index = f"{index}_{sufix}"
     bu_alias = f"{index}_backups"
-    es.indices.put_settings(json.dumps(BLOCK_WRITE_TRUE), index)
-    es.indices.clone(index, bu_index, params={"timeout": "60s"})
-    es.indices.put_settings(json.dumps(BLOCK_WRITE_FALSE), index)
-    es.indices.put_alias(bu_index, bu_alias)
+    es.indices.put_settings(index=index, settings=BLOCK_WRITE_TRUE["settings"])
+    es.indices.clone(index=index, target=bu_index, timeout="60s")
+    es.indices.put_settings(index=index, settings=BLOCK_WRITE_FALSE["settings"])
+    es.indices.put_alias(index=bu_index, name=bu_alias)
 
 
 def update_index_ts(es, index):
     now = int(datetime.now().timestamp() * 1000)
     ts_alias = f"updated_at_{now}"
     aliases = (
-        es.indices.get_alias(index).get(index, {}).get("aliases", {}).keys()
+        es.indices.get_alias(index=index).get(index, {}).get("aliases", {}).keys()
     )
     print(aliases)
     for alias in aliases:
         if alias.startswith("updated_at_"):
             print("remove_alias")
-            es.indices.delete_alias(index, alias)
-    es.indices.put_alias(index, ts_alias)
+            es.indices.delete_alias(index=index, name=alias)
+    es.indices.put_alias(index=index, name=ts_alias)
 
 
 def backup_indices(es, indices, cnt=3):
@@ -107,15 +78,17 @@ def backup_indices(es, indices, cnt=3):
 def create_index(es, index, mapping, settings, add_embedding=False):
     if add_embedding:
         mapping["embedding"] = {"type": "dense_vector", "dims": 768}
-    body = {"mappings": {"properties": mapping}, "settings": settings}
-
     try:
-        es.indices.create(index=index, body=body)
+        es.indices.create(
+            index=index,
+            mappings={"properties": mapping},
+            settings=settings,
+        )
     except RequestError as e:
         if e.error == "resource_already_exists_exception":
             print("Index already exists")
         else:
-            raise (e)
+            raise e
     return True
 
 
@@ -182,14 +155,14 @@ def get_doc_by_id(
 
 
 def delete_index(es, index):
-    es.indices.delete(index=index, ignore=[400, 404])
+    es.options(ignore_status=[400, 404]).indices.delete(index=index)
 
 
 def get_backups_for_index(es, index):
     bu_alias = f"{index}_backups"
     indices = []
-    if es.indices.exists_alias(bu_alias):
-        bu_indices = es.indices.get(bu_alias)
+    if es.indices.exists_alias(name=bu_alias):
+        bu_indices = es.indices.get(index=bu_alias)
         for idx in bu_indices.keys():
             indices.append(
                 {
@@ -210,7 +183,7 @@ def delete_old_indeces_for_index(es, index, cnt=3):
 
 
 def delete_doc(es, index, doc_id):
-    es.delete(index, id=doc_id)
+    es.delete(index=index, id=doc_id)
 
 
 def create_raw_index(variables):
@@ -254,9 +227,11 @@ def create_status_index(variables):
 
 def elastic_connection(variables):
     elastic = variables.get("elastic", None)
-    econf = {"host": elastic["host"], "port": elastic["port"]}
-
-    es = Elasticsearch([econf], timeout=60)
+    host = elastic["host"]
+    port = elastic["port"]
+    if not host.startswith(("http://", "https://")):
+        host = f"http://{host}"
+    es = Elasticsearch([f"{host}:{port}"], request_timeout=60)
     return es
 
 

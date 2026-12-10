@@ -1,16 +1,9 @@
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
-from airflow.operators.dummy_operator import DummyOperator
-from airflow.operators.subdag_operator import SubDagOperator
-from airflow import DAG
+from datetime import datetime
 
 import requests
-from lib import elastic
 from tasks.helpers import dag_param_to_dict, load_variables, get_params
 from airflow.models import BaseOperator
-from airflow.operators.python import PythonOperator
-from airflow.operators.empty import EmptyOperator
-from airflow.utils.edgemodifier import Label
 from lib import rabbitmq
 
 POOL_NAME = "mark_redirects_pool"
@@ -89,11 +82,11 @@ default_dag_params = {"item": "", "params": {"app": "global_search", "links":[]}
 
 @dag(
     default_args=default_args,
-    start_date=days_ago(1),
+    start_date=datetime(2024, 1, 1),
     description="maintenance",
     tags=["maintenance"],
     catchup=False,
-    schedule_interval=None,
+    schedule=None,
 )
 def d7_mark_redirects_bulk(item=default_dag_params):
     xc_dag_params = dag_param_to_dict(item, default_dag_params)

@@ -1,72 +1,58 @@
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
-
-from airflow import settings
-
-session = settings.Session()
+from lib.airflow_api import get_api_session
 
 
-from airflow.models import (
-    DAG,
-    DagModel,
-    DagRun,
-    Log,
-    SlaMiss,
-    TaskInstance,
-    Variable,
-    XCom,
-)
-
-
-def clean_dag(dag_id, size, older_than=2, dag_state='success'):
-    airflow_db_model = DagRun
-    import datetime, pytz
-    tod = datetime.datetime.now(pytz.utc)
-    d = datetime.timedelta(days = older_than)
-    older_than_date = tod - d
-
+def clean_dag(base_url, session, dag_id, size, older_than=2, dag_state="success"):
+    older_than_date = (datetime.now(timezone.utc) - timedelta(days=older_than)).isoformat()
     while True:
-        query = (
-            session.query(airflow_db_model)
-            .filter(DagRun.dag_id == dag_id)
-            .filter(DagRun.state == dag_state)
-            .filter(DagRun.start_date < older_than_date)
-            .limit(size)
+        resp = session.get(
+            f"{base_url}/api/v2/dags/{quote(dag_id, safe='')}/dagRuns",
+            params={
+                "limit": size,
+                "state": [dag_state],
+                "start_date_lte": older_than_date,
+            },
+            timeout=30,
         )
-        print(dir(query))
-        print("Query: " + str(query))
-        entries_to_delete = query.all()
-        if len(entries_to_delete) == 0:
+        if resp.status_code == 404:
+            print(f"DAG {dag_id} not found, skipping.")
+            break
+        resp.raise_for_status()
+        dag_runs = resp.json().get("dag_runs", [])
+        if not dag_runs:
             break
 
-        print(dir(entries_to_delete[0]))
-        entry_ids = [entry.run_id for entry in entries_to_delete]
-        print(entry_ids)
-        query2 = (
-            session.query(airflow_db_model)
-            .filter(DagRun.dag_id == dag_id)
-            .filter(DagRun.run_id.in_(entry_ids))
-        )
-        print("Query2: " + str(query2))
-        entries_to_delete2 = query2.all()
-        print(len(entries_to_delete2))
-
-        query2.delete(synchronize_session=False)
-        session.commit()
+        for run in dag_runs:
+            run_id = run["dag_run_id"]
+            del_resp = session.delete(
+                f"{base_url}/api/v2/dags/{quote(dag_id, safe='')}/dagRuns/{quote(run_id, safe='')}",
+                timeout=30,
+            )
+            if del_resp.status_code not in (200, 204, 404):
+                del_resp.raise_for_status()
+        print(f"Deleted {len(dag_runs)} {dag_state} runs for {dag_id}")
 
 
 @task
 def clean_dagruns(older_than, dag_states):
+    base_url, session = get_api_session()
+    dag_ids = [
+        "d0_sync_global_search",
+        "d0_sync_global_search_quick",
+        "d0_sync_sdi",
+        "d0_update_obligations",
+        "d0_update_themetaxonomy",
+        "d1_sync",
+        "d2_crawl_site",
+        "d3_crawl_fetch_for_id",
+        "d5_prepare_doc_for_searchui",
+    ]
     for dag_state in dag_states:
-        clean_dag("d0_sync_global_search", 100, older_than, dag_state)
-        clean_dag("d0_sync_global_search_quick", 100, older_than, dag_state)
-        clean_dag("d0_sync_sdi", 100, older_than, dag_state)
-        clean_dag("d0_update_obligations", 100, older_than, dag_state)
-        clean_dag("d0_update_themetaxonomy", 100, older_than, dag_state)
-        clean_dag("d1_sync", 100, older_than, dag_state)
-        clean_dag("d2_crawl_site", 100, older_than, dag_state)
-        clean_dag("d3_crawl_fetch_for_id", 100, older_than, dag_state)
-        clean_dag("d5_prepare_doc_for_searchui", 100, older_than, dag_state)
+        for dag_id in dag_ids:
+            clean_dag(base_url, session, dag_id, 100, older_than, dag_state)
 
 
 default_args = {"owner": "airflow"}
@@ -74,14 +60,13 @@ default_args = {"owner": "airflow"}
 
 @dag(
     default_args=default_args,
-    start_date=days_ago(1),
+    start_date=datetime(2024, 1, 1),
     description="maintenance",
     tags=["maintenance"],
     catchup=False,
-    schedule_interval="0 2 * * *",
+    schedule="0 2 * * *",
 )
-
-def d0_clean_dagruns(older_than=1, dag_states=['success', 'failed']):
+def d0_clean_dagruns(older_than=1, dag_states=["success", "failed"]):
     clean_dagruns(older_than, dag_states)
 
 
