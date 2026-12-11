@@ -107,13 +107,13 @@ def build_queries_list(site_config, query_config):
         if site_config.get("portal_types", None):
             # queries = []
             queries = [
-                f"{url}/@search?b_size={query_config['query_size']}&metadata_fields=modification_date&metadata_fields=modified&metadata_fields=seo_noindex&show_inactive=true&sort_order=reverse&sort_on=Date&portal_type={portal_type}{query_limit}&ts={ts}"
+                f"{url}/@search?b_size={query_config['query_size']}&metadata_fields=modification_date&metadata_fields=modified&metadata_fields=seo_noindex&show_inactive=true&sort_order=reverse&sort_on=UID&portal_type={portal_type}{query_limit}&ts={ts}"
                 for portal_type in site_config["portal_types"]
             ]
             if site_config.get("languages", None):
                 for language in site_config.get("languages"):
                     queries.append(
-                        f"{url}/{language}/@search?b_size={query_config['query_size']}&metadata_fields=modification_date&metadata_fields=modified&metadata_fields=seo_noindex&show_inactive=true&sort_order=reverse&sort_on=Date{query_limit}&ts={ts}"
+                        f"{url}/{language}/@search?b_size={query_config['query_size']}&metadata_fields=modification_date&metadata_fields=modified&metadata_fields=seo_noindex&show_inactive=true&sort_order=reverse&sort_on=UID{query_limit}&ts={ts}"
                     )
         else:
             queries = [

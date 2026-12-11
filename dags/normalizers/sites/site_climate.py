@@ -227,8 +227,9 @@ def normalize_climate(doc, config):
         print(accessibility_and_usability)
 
         if accessibility_and_usability:
-            accessibility_and_usability = accessibility_and_usability.get(
-                'title', None)
+            if not isinstance(accessibility_and_usability, str):
+                accessibility_and_usability = accessibility_and_usability.get(
+                    'title', None)
         doc_out["accessibility_and_usability"] = accessibility_and_usability
 
         doc_out["tool_type_title"] = vocab_to_term(doc["raw_value"].get(
