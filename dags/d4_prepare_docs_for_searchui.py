@@ -1,5 +1,5 @@
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
+from lib.compat import days_ago
 
 
 from lib.dagrun import trigger_dag
@@ -94,7 +94,7 @@ def parse_all_documents(task_params):
 
 @dag(
     default_args=default_args,
-    schedule_interval=None,
+    schedule=None,
     start_date=days_ago(2),
     description="Entrypoint for preprocessing",
     tags=["preprocess"],

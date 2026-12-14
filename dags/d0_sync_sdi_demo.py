@@ -1,6 +1,6 @@
 from airflow.decorators import dag, task
 from airflow.models import Variable
-from airflow.utils.dates import days_ago
+from lib.compat import days_ago
 from lib.dagrun import trigger_dag
 
 START_DATE = days_ago(1)
@@ -25,7 +25,7 @@ def trigger_sync(ignore_delete_threshold):
 @dag(
     default_args=default_args,
     start_date=START_DATE,
-    schedule_interval=SCHEDULE_INTERVAL,
+    schedule=SCHEDULE_INTERVAL,
     description="scheduled sdi sync",
     tags=["crawl"],
 )

@@ -1,6 +1,6 @@
 from airflow.decorators import dag, task
 from airflow.models import Variable
-from airflow.utils.dates import days_ago
+from lib.compat import days_ago
 from lib.dagrun import trigger_dag
 from tasks.helpers import get_app_identifier, get_next_execution_date_for_dag, load_variables, dag_param_to_dict, get_params
 from lib import elastic, status
@@ -31,7 +31,7 @@ def trigger_sync(ignore_delete_threshold, task_params):
     default_args=default_args,
     start_date=START_DATE,
     catchup=False,
-    schedule_interval=SCHEDULE_INTERVAL,
+    schedule=SCHEDULE_INTERVAL,
     description="scheduled sdi sync for fise",
     tags=["crawl"],
 )

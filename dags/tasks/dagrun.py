@@ -2,13 +2,13 @@ import datetime
 from datetime import timedelta
 from typing import Dict, List, Optional, Union
 
-from airflow.api.common.experimental.trigger_dag import trigger_dag
 from airflow.models import BaseOperator  # BaseOperatorLink,AirflowException,
 from airflow.models import DagRun  # DagModel, DagBag,
 from airflow.utils import timezone
 from airflow.utils.session import provide_session
-from airflow.utils.state import State
-from airflow.utils.types import DagRunType
+from airflow.utils.state import State, DagRunState
+from airflow.utils.types import DagRunType, DagRunTriggeredByType
+from airflow.utils.cli import get_dags
 from lib.pool import url_to_pool
 
 # from airflow.models import DagBag, DagModel, DagRun
@@ -105,17 +105,21 @@ class BulkTriggerDagRunOperator(BaseOperator):
             execution_date = timezone.utcnow() + timedelta(
                 microseconds=counter
             )
-            run_id = DagRun.generate_run_id(DagRunType.MANUAL, execution_date)
+            run_id = DagRun.generate_run_id(run_type=DagRunType.MANUAL, run_after=execution_date)
 
-            dag_run = trigger_dag(
-                dag_id=self.trigger_dag_id,
+            dag = get_dags(None, self.trigger_dag_id)[0]
+            dag_run = dag.create_dagrun(
                 run_id=run_id,
+                logical_date=None,
+                run_after=execution_date,
                 conf={"item": item},
-                execution_date=self.execution_date,
-                replace_microseconds=False,
+                run_type=DagRunType.MANUAL,
+                triggered_by=DagRunTriggeredByType.OPERATOR,
+                triggering_user_name="airflow",
+                state=DagRunState.QUEUED,
             )
             if self.custom_pool:
-                tis = dag_run.get_task_instances()
+                tis = dag_run.get_task_instances(session=session)
                 for ti in tis:
                     ti.pool = self.custom_pool
                     session.add(ti)

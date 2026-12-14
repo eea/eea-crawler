@@ -1,17 +1,16 @@
+from datetime import timedelta
+
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
+from lib.compat import days_ago
+from airflow.utils import timezone
 
 from airflow import settings
-
-session = settings.Session()
-
 
 from airflow.models import (
     DAG,
     DagModel,
     DagRun,
     Log,
-    SlaMiss,
     TaskInstance,
     Variable,
     XCom,
@@ -19,40 +18,43 @@ from airflow.models import (
 
 
 def clean_dag(dag_id, size, older_than=2, dag_state='success'):
+    session = settings.Session()
     airflow_db_model = DagRun
-    import datetime, pytz
-    tod = datetime.datetime.now(pytz.utc)
-    d = datetime.timedelta(days = older_than)
+    tod = timezone.utcnow()
+    d = timedelta(days=older_than)
     older_than_date = tod - d
 
-    while True:
-        query = (
-            session.query(airflow_db_model)
-            .filter(DagRun.dag_id == dag_id)
-            .filter(DagRun.state == dag_state)
-            .filter(DagRun.start_date < older_than_date)
-            .limit(size)
-        )
-        print(dir(query))
-        print("Query: " + str(query))
-        entries_to_delete = query.all()
-        if len(entries_to_delete) == 0:
-            break
+    try:
+        while True:
+            query = (
+                session.query(airflow_db_model)
+                .filter(DagRun.dag_id == dag_id)
+                .filter(DagRun.state == dag_state)
+                .filter(DagRun.start_date < older_than_date)
+                .limit(size)
+            )
+            print(dir(query))
+            print("Query: " + str(query))
+            entries_to_delete = query.all()
+            if len(entries_to_delete) == 0:
+                break
 
-        print(dir(entries_to_delete[0]))
-        entry_ids = [entry.run_id for entry in entries_to_delete]
-        print(entry_ids)
-        query2 = (
-            session.query(airflow_db_model)
-            .filter(DagRun.dag_id == dag_id)
-            .filter(DagRun.run_id.in_(entry_ids))
-        )
-        print("Query2: " + str(query2))
-        entries_to_delete2 = query2.all()
-        print(len(entries_to_delete2))
+            print(dir(entries_to_delete[0]))
+            entry_ids = [entry.run_id for entry in entries_to_delete]
+            print(entry_ids)
+            query2 = (
+                session.query(airflow_db_model)
+                .filter(DagRun.dag_id == dag_id)
+                .filter(DagRun.run_id.in_(entry_ids))
+            )
+            print("Query2: " + str(query2))
+            entries_to_delete2 = query2.all()
+            print(len(entries_to_delete2))
 
-        query2.delete(synchronize_session=False)
-        session.commit()
+            query2.delete(synchronize_session=False)
+            session.commit()
+    finally:
+        session.close()
 
 
 @task
@@ -78,7 +80,7 @@ default_args = {"owner": "airflow"}
     description="maintenance",
     tags=["maintenance"],
     catchup=False,
-    schedule_interval="0 2 * * *",
+    schedule="0 2 * * *",
 )
 
 def d0_clean_dagruns(older_than=1, dag_states=['success', 'failed']):

@@ -1,5 +1,4 @@
-from airflow.api.common.experimental.pool import create_pool, get_pool
-from airflow.exceptions import PoolNotFound
+from airflow.models.pool import Pool
 from airflow.models import BaseOperator
 
 
@@ -16,15 +15,15 @@ class CreatePoolOperator(BaseOperator):
         self.name = name
 
     def execute(self, context):
-        try:
-            pool = get_pool(name=self.name)
-            if pool:
-                self.log.info(f"Pool exists: {pool}")
-
-        except PoolNotFound:
-            # create the pool
-            pool = create_pool(
-                name=self.name, slots=self.slots, description=self.description
+        pool = Pool.get_pool(self.name)
+        if pool:
+            self.log.info(f"Pool exists: {pool}")
+        else:
+            pool = Pool.create_or_update_pool(
+                name=self.name,
+                slots=self.slots,
+                description=self.description,
+                include_deferred=False,
             )
             self.log.info(f"Created pool: {pool}")
 

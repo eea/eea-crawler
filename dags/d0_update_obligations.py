@@ -1,6 +1,6 @@
 from airflow.decorators import dag, task
 from airflow.models import Variable
-from airflow.utils.dates import days_ago
+from lib.compat import days_ago
 from lib.dagrun import trigger_dag
 
 from airflow.models import Variable
@@ -57,7 +57,7 @@ def test_variable():
 @dag(
     default_args=default_args,
     start_date=days_ago(1),
-    schedule_interval="@daily",
+    schedule="@daily",
     description="obligations",
     tags=["obligations"],
 )

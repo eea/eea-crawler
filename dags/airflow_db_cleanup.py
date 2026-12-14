@@ -58,16 +58,17 @@ from airflow.models import (
     DagModel,
     DagRun,
     Log,
-    SlaMiss,
     TaskInstance,
     Variable,
-    XCom,
 )
+from airflow.models.xcom import XComModelV2
 from airflow.operators.python import PythonOperator
 from airflow.utils import timezone
+from airflow.utils.types import DagRunType
 from airflow.version import version as airflow_version
 
 import dateutil.parser
+from lib.compat import days_ago
 from sqlalchemy import and_, func, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import load_only
@@ -76,7 +77,7 @@ now = timezone.utcnow
 
 # airflow-db-cleanup
 DAG_ID = os.path.basename(__file__).replace(".pyc", "").replace(".py", "")
-START_DATE = airflow.utils.dates.days_ago(1)
+START_DATE = days_ago(1)
 # How often to Run. @daily - Once a day at Midnight (UTC)
 SCHEDULE_INTERVAL = None
 # Who is listed as the owner of this DAG in the Airflow Web Server
@@ -84,9 +85,14 @@ DAG_OWNER_NAME = "operations"
 # List of email address to send email alerts to if this job fails
 ALERT_EMAIL_ADDRESSES = []
 # Airflow version used by the environment in list form, value stored in
-# airflow_version is in format e.g "2.3.4+composer"
-#AIRFLOW_VERSION = airflow_version[: -len("+composer")].split(".")
-AIRFLOW_VERSION = ["2","4","1"]
+# airflow_version is in format e.g "3.4.0"
+AIRFLOW_VERSION = [
+    int(part)
+    for part in airflow_version.split("+")[0].split(".")[:3]
+    if part.isdigit()
+]
+while len(AIRFLOW_VERSION) < 3:
+    AIRFLOW_VERSION.append(0)
 # Length to retain the log files if not already provided in the conf. If this
 # is set to 30, the job will remove those files that arE 30 days old or older.
 DEFAULT_MAX_DB_ENTRY_AGE_IN_DAYS = int(
@@ -102,22 +108,23 @@ ENABLE_DELETE = True
 # want to skip.
 DATABASE_OBJECTS = [
     {
+        "db_key": "dag_run",
         "airflow_db_model": DagRun,
-        "age_check_column": DagRun.execution_date,
+        "age_check_column": DagRun.logical_date,
         "keep_last": True,
-        "keep_last_filters": [DagRun.external_trigger.is_(False)],
+        "keep_last_filters": [DagRun.run_type == DagRunType.MANUAL.value],
         "keep_last_group_by": DagRun.dag_id,
     },
     {
+        "db_key": "task_instance",
         "airflow_db_model": TaskInstance,
-        "age_check_column": TaskInstance.start_date
-        if AIRFLOW_VERSION < ["2", "2", "0"]
-        else TaskInstance.start_date,
+        "age_check_column": TaskInstance.start_date,
         "keep_last": False,
         "keep_last_filters": None,
         "keep_last_group_by": None,
     },
     {
+        "db_key": "log",
         "airflow_db_model": Log,
         "age_check_column": Log.dttm,
         "keep_last": False,
@@ -125,22 +132,16 @@ DATABASE_OBJECTS = [
         "keep_last_group_by": None,
     },
     {
-        "airflow_db_model": XCom,
-        "age_check_column": XCom.execution_date
-        if AIRFLOW_VERSION < ["2", "2", "5"]
-        else XCom.timestamp,
+        "db_key": "xcom",
+        "airflow_db_model": XComModelV2,
+        "age_check_column": XComModelV2.timestamp,
         "keep_last": False,
         "keep_last_filters": None,
         "keep_last_group_by": None,
+        "do_not_delete_by_dag_id": True,
     },
     {
-        "airflow_db_model": SlaMiss,
-        "age_check_column": SlaMiss.execution_date,
-        "keep_last": False,
-        "keep_last_filters": None,
-        "keep_last_group_by": None,
-    },
-    {
+        "db_key": "dag_model",
         "airflow_db_model": DagModel,
         "age_check_column": DagModel.last_parsed_time,
         "keep_last": False,
@@ -155,10 +156,9 @@ try:
 
     DATABASE_OBJECTS.append(
         {
+            "db_key": "task_reschedule",
             "airflow_db_model": TaskReschedule,
-            "age_check_column": TaskReschedule.execution_date
-            if AIRFLOW_VERSION < ["2", "2", "0"]
-            else TaskReschedule.start_date,
+            "age_check_column": TaskReschedule.start_date,
             "keep_last": False,
             "keep_last_filters": None,
             "keep_last_group_by": None,
@@ -168,49 +168,15 @@ try:
 except Exception as e:
     logging.error(e)
 
-# Check for TaskFail model
+# Check for ParseImportError model
 try:
-    from airflow.models import TaskFail
+    from airflow.models.errors import ParseImportError
 
     DATABASE_OBJECTS.append(
         {
-            "airflow_db_model": TaskFail,
-            "age_check_column": TaskFail.start_date,
-            "keep_last": False,
-            "keep_last_filters": None,
-            "keep_last_group_by": None,
-        }
-    )
-
-except Exception as e:
-    logging.error(e)
-
-# Check for RenderedTaskInstanceFields model
-if AIRFLOW_VERSION < ["2", "4", "0"]:
-    try:
-        from airflow.models import RenderedTaskInstanceFields
-
-        DATABASE_OBJECTS.append(
-            {
-                "airflow_db_model": RenderedTaskInstanceFields,
-                "age_check_column": RenderedTaskInstanceFields.execution_date,
-                "keep_last": False,
-                "keep_last_filters": None,
-                "keep_last_group_by": None,
-            }
-        )
-
-    except Exception as e:
-        logging.error(e)
-
-# Check for ImportError model
-try:
-    from airflow.models import ImportError
-
-    DATABASE_OBJECTS.append(
-        {
-            "airflow_db_model": ImportError,
-            "age_check_column": ImportError.timestamp,
+            "db_key": "parse_import_error",
+            "airflow_db_model": ParseImportError,
+            "age_check_column": ParseImportError.timestamp,
             "keep_last": False,
             "keep_last_filters": None,
             "keep_last_group_by": None,
@@ -221,36 +187,23 @@ try:
 except Exception as e:
     logging.error(e)
 
-if AIRFLOW_VERSION < ["2", "6", "0"]:
-    try:
-        from airflow.jobs.base_job import BaseJob
+try:
+    from airflow.jobs.job import Job
 
-        DATABASE_OBJECTS.append(
-            {
-                "airflow_db_model": BaseJob,
-                "age_check_column": BaseJob.latest_heartbeat,
-                "keep_last": False,
-                "keep_last_filters": None,
-                "keep_last_group_by": None,
-            }
-        )
-    except Exception as e:
-        logging.error(e)
-else:
-    try:
-        from airflow.jobs.job import Job
+    DATABASE_OBJECTS.append(
+        {
+            "db_key": "job",
+            "airflow_db_model": Job,
+            "age_check_column": Job.latest_heartbeat,
+            "keep_last": False,
+            "keep_last_filters": None,
+            "keep_last_group_by": None,
+        }
+    )
+except Exception as e:
+    logging.error(e)
 
-        DATABASE_OBJECTS.append(
-            {
-                "airflow_db_model": Job,
-                "age_check_column": Job.latest_heartbeat,
-                "keep_last": False,
-                "keep_last_filters": None,
-                "keep_last_group_by": None,
-            }
-        )
-    except Exception as e:
-        logging.error(e)
+DATABASE_OBJECTS_BY_KEY = {obj["db_key"]: obj for obj in DATABASE_OBJECTS}
 
 default_args = {
     "owner": DAG_OWNER_NAME,
@@ -266,13 +219,10 @@ default_args = {
 dag = DAG(
     DAG_ID,
     default_args=default_args,
-    schedule_interval=SCHEDULE_INTERVAL,
+    schedule=SCHEDULE_INTERVAL,
     start_date=START_DATE,
+    catchup=False,
 )
-if hasattr(dag, "doc_md"):
-    dag.doc_md = __doc__
-if hasattr(dag, "catchup"):
-    dag.catchup = False
 
 
 def print_configuration_function(**context):
@@ -308,7 +258,6 @@ def print_configuration_function(**context):
 print_configuration = PythonOperator(
     task_id="print_configuration",
     python_callable=print_configuration_function,
-    provide_context=True,
     dag=dag,
 )
 
@@ -342,7 +291,7 @@ def build_query(
         )
     else:
         logging.info("stepX5")
-        subquery = session.query(func.max(DagRun.execution_date))
+        subquery = session.query(func.max(age_check_column))
         # workaround for MySQL "table specified twice" issue
         # https://github.com/teamclairvoyant/airflow-maintenance-dags/issues/41
         if keep_last_filters is not None:
@@ -374,7 +323,8 @@ def print_query(query, airflow_db_model, age_check_column):
         + "(s):"
     )
     for entry in entries_to_delete:
-        date = str(entry.__dict__[str(age_check_column).split(".")[1]])
+        date_key = getattr(age_check_column, "key", str(age_check_column).split(".")[1])
+        date = str(entry.__dict__.get(date_key))
         logging.info("\tEntry: " + str(entry) + ", Date: " + date)
 
     logging.info(
@@ -395,12 +345,13 @@ def cleanup_function(**context):
     )
     max_date = dateutil.parser.parse(max_date)  # stored as iso8601 str in xcom
 
-    airflow_db_model = context["params"].get("airflow_db_model")
-    state = context["params"].get("state")
-    age_check_column = context["params"].get("age_check_column")
-    keep_last = context["params"].get("keep_last")
-    keep_last_filters = context["params"].get("keep_last_filters")
-    keep_last_group_by = context["params"].get("keep_last_group_by")
+    db_key = context["params"].get("db_key")
+    db_object = DATABASE_OBJECTS_BY_KEY[db_key]
+    airflow_db_model = db_object["airflow_db_model"]
+    age_check_column = db_object["age_check_column"]
+    keep_last = db_object["keep_last"]
+    keep_last_filters = db_object["keep_last_filters"]
+    keep_last_group_by = db_object["keep_last_group_by"]
 
     logging.info("Configurations:")
     logging.info("airflow_version:          " + str(airflow_version))
@@ -409,7 +360,6 @@ def cleanup_function(**context):
     logging.info("enable_delete:            " + str(ENABLE_DELETE))
     logging.info("session:                  " + str(session))
     logging.info("airflow_db_model:         " + str(airflow_db_model))
-    logging.info("state:                    " + str(state))
     logging.info("age_check_column:         " + str(age_check_column))
     logging.info("keep_last:                " + str(keep_last))
     logging.info("keep_last_filters:        " + str(keep_last_filters))
@@ -421,7 +371,7 @@ def cleanup_function(**context):
 
     try:
         logging.info("step1")
-        if context["params"].get("do_not_delete_by_dag_id"):
+        if db_object.get("do_not_delete_by_dag_id"):
             logging.info("step2")
             query = build_query(
                 session,
@@ -520,19 +470,18 @@ def cleanup_sessions():
 
 def analyze_db():
     session = settings.Session()
-    session.execute("ANALYZE")
+    session.execute(text("ANALYZE"))
     session.commit()
     session.close()
 
 
 analyze_op = PythonOperator(
-    task_id="analyze_query", python_callable=analyze_db, provide_context=True, dag=dag
+    task_id="analyze_query", python_callable=analyze_db, dag=dag
 )
 
 cleanup_session_op = PythonOperator(
     task_id="cleanup_sessions",
     python_callable=cleanup_sessions,
-    provide_context=True,
     dag=dag,
 )
 
@@ -542,8 +491,7 @@ for db_object in DATABASE_OBJECTS:
     cleanup_op = PythonOperator(
         task_id="cleanup_" + str(db_object["airflow_db_model"].__name__),
         python_callable=cleanup_function,
-        params=db_object,
-        provide_context=True,
+        params={"db_key": db_object["db_key"]},
         dag=dag,
     )
 

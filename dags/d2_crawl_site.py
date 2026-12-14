@@ -1,5 +1,5 @@
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
+from lib.compat import days_ago
 
 from crawlers.registry import get_site_crawler, get_doc_crawler
 
@@ -102,7 +102,7 @@ def parse_all_documents(task_params, pool_name):
 
 @dag(
     default_args=default_args,
-    schedule_interval=None,
+    schedule=None,
     start_date=days_ago(2),
     description="Entrypoint for crawling",
     tags=["crawl"],

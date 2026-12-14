@@ -1,13 +1,14 @@
 import collections
+import collections.abc
 from copy import deepcopy
-from airflow.decorators import task
 from urllib.parse import urlparse
-from lib.airflow_variables import get_variable, get_all_variables
-from airflow.utils.cli import get_dag
+
+from sqlalchemy import text
 
 from airflow import settings
-from airflow.models import DagRun
-import pytz
+from airflow.decorators import task
+from airflow.models.dag import DagModel
+from lib.airflow_variables import get_variable, get_all_variables
 
 def merge(dict1, dict2):
     """Return a new dictionary by merging two dictionaries recursively."""
@@ -15,7 +16,7 @@ def merge(dict1, dict2):
     result = deepcopy(dict1)
 
     for key, value in dict2.items():
-        if isinstance(value, collections.Mapping):
+        if isinstance(value, collections.abc.Mapping):
             result[key] = merge(result.get(key, {}), value)
         else:
             result[key] = deepcopy(dict2[key])
@@ -171,7 +172,7 @@ def get_app_identifier(appname):
                 WHERE dag_run.dag_id = '{dag}' AND dag_run.state = '{state}' AND dag_run.conf LIKE '%{app_id}%'
                 """
             #print(query_as_string)
-            res = session.execute(query_as_string)
+            res = session.execute(text(query_as_string))
             cnt = 0
             for row in res:
                 cnt = row[0]
@@ -184,13 +185,13 @@ def get_app_identifier(appname):
     return app_id
 
 def get_next_execution_date_for_dag(dag_id):
-    dag = get_dag(subdir='', dag_id =dag_id)
     try:
-        latest_execution_date = dag.get_latest_execution_date()
-        if latest_execution_date:
+        session = settings.Session()
+        dag_model = DagModel.get_current(dag_id, session=session)
+        session.close()
+        if dag_model and dag_model.next_dagrun:
             print("NEXT EXECUTION")
-            this_execution_dttm = dag.following_schedule(latest_execution_date)
-            next_execution_dttm = dag.following_schedule(this_execution_dttm)
-        return (next_execution_dttm.strftime("%Y_%m_%d_%H_%M_%S"))
-    except:
-        return (-1)
+            return dag_model.next_dagrun.strftime("%Y_%m_%d_%H_%M_%S")
+    except Exception:
+        pass
+    return (-1)

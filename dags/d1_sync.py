@@ -1,5 +1,5 @@
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
+from lib.compat import days_ago
 from airflow.models import Variable
 
 from tasks.helpers import dag_param_to_dict, load_variables, get_params
@@ -142,7 +142,7 @@ def test_errors(task_params):
 
 @dag(
     default_args=default_args,
-    schedule_interval=None,
+    schedule=None,
     start_date=days_ago(2),
     description="Entrypoint for sync",
     tags=["crawl"],

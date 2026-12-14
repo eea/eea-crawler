@@ -1,6 +1,5 @@
 from datetime import datetime
 from elasticsearch.exceptions import RequestError
-from elasticsearch.client.utils import query_params
 from elasticsearch import Elasticsearch
 
 import json
@@ -8,6 +7,25 @@ import json
 BLOCK_WRITE_TRUE = {"settings": {"index.blocks.write": True}}
 BLOCK_WRITE_FALSE = {"settings": {"index.blocks.write": False}}
 SKIP_IN_PATH = ["", None, "None"]
+
+
+def query_params(*ignore_params):
+    ignore_params = set(ignore_params)
+
+    def wrapper(apifn):
+        def wrapped(*args, **kwargs):
+            params = kwargs.pop("params", {})
+            headers = kwargs.pop("headers", None)
+            for k in list(kwargs):
+                if k in ignore_params:
+                    params[k] = kwargs.pop(k)
+            kwargs["params"] = params
+            kwargs["headers"] = headers
+            return apifn(*args, **kwargs)
+
+        return wrapped
+
+    return wrapper
 
 
 @query_params(
