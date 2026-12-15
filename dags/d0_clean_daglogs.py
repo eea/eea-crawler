@@ -1,5 +1,5 @@
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
+from datetime import datetime
 
 from airflow import settings
 import os
@@ -55,11 +55,11 @@ default_args = {"owner": "airflow"}
 
 @dag(
     default_args=default_args,
-    start_date=days_ago(1),
+    start_date=datetime(2024, 1, 1),
     description="maintenance",
     tags=["maintenance"],
     catchup=False,
-    schedule_interval="0 2 * * *",
+    schedule="0 2 * * *",
 )
 def d0_clean_daglogs(logs_dir="/opt/airflow/logs/", older_than=1):
     clean_logs(logs_dir, older_than)

@@ -6,7 +6,6 @@ from datetime import datetime
 
 import requests
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
 
 from lib import rabbitmq
 from normalizers import normalizer
@@ -66,8 +65,8 @@ def preprocess_doc(task_params):
 
 @dag(
     default_args=default_args,
-    schedule_interval=None,
-    start_date=days_ago(2),
+    schedule=None,
+    start_date=datetime(2024, 1, 1),
     tags=[
         "optional: trigger facets_2_prepare_doc_for_search_ui "
         "and nlp_2_prepare_doc_for_nlp"

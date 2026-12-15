@@ -1,10 +1,10 @@
 from airflow.decorators import dag, task
 from airflow.models import Variable
-from airflow.utils.dates import days_ago
+from datetime import datetime
 from lib.dagrun import trigger_dag
 from tasks.helpers import get_app_identifier
 
-START_DATE = days_ago(1)
+START_DATE = datetime(2024, 1, 1)
 app_config = Variable.get("app_copernicus_demo", deserialize_json=True)
 SCHEDULE_INTERVAL = app_config.get("schedule_interval", "@daily")
 default_args = {"owner": "airflow"}
@@ -24,7 +24,7 @@ def trigger_sync(ignore_delete_threshold):
 @dag(
     default_args=default_args,
     start_date=START_DATE,
-    schedule_interval=SCHEDULE_INTERVAL,
+    schedule=SCHEDULE_INTERVAL,
     catchup=False,
     description="scheduled copernicus sync",
     tags=["crawl"],

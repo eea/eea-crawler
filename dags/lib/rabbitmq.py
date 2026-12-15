@@ -1,4 +1,10 @@
+import collections
+import collections.abc
 import json
+
+if not hasattr(collections, "Callable"):
+    collections.Callable = collections.abc.Callable
+
 from eea.rabbitmq.client import RabbitMQConnector
 
 

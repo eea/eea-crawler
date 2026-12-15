@@ -9497,7 +9497,6 @@
             "eionet": "config_eionet",
             "energy": "config_energy",
             "fise": "config_fise",
-            "ias": "config_ias",
             "industry": "config_industry",
             "insitu": "config_copernicus_insitu_prod",
             "noise": "config_noise",
@@ -9657,12 +9656,14 @@
             "location_rules_fallback": "Webpage",
             "whitelist": [
                 "Document",
-                "Page",
-                "CompositePage",
                 "File",
-                "News Item",
                 "visualization",
-                "bise_factsheet"
+                "tableau_visualization",
+                "map_visualization",
+                "map_interactive",
+                "Event",
+                "flourish_visualization",
+                "infographic"
             ]
         },
         "normalizers_variable": "default_normalizers",
@@ -10197,16 +10198,14 @@
             "location_rules_fallback": "Webpage",
             "whitelist": [
                 "Document",
-                "Page",
-                "News Item",
-                "basic_data_factsheet",
-                "european_union_factsheet",
-                "country_biodiversity_factsheet",
-                "country_bioeconomy_factsheet",
-                "country_climate_factsheet",
-                "country_vitality_factsheet",
                 "country_factsheet",
-                "glossary_term"
+                "glossary_term",
+                "tableau_visualization",
+                "visualization",
+                "map_interactive",
+                "map_visualization",
+                "flourish_visualization",
+                "infographic"
             ]
         },
         "normalizers_variable": "default_normalizers",
@@ -10221,6 +10220,7 @@
         },
         "type": "plone_rest_api",
         "url": "https://forest.eea.europa.eu",
+        "url_add_visibility_sensor": true,
         "url_api_part": "++api++"
     },
     "config_fise_demo_resource": {
@@ -11007,11 +11007,13 @@
                 ".header",
                 ".breadcrumbs",
                 ".footerWrapper",
-                ".skiplinks-wrapper"
+                ".skiplinks-wrapper",
+                "#download-print-loader"
             ]
         },
         "type": "plone_rest_api",
         "url": "https://water.europa.eu/freshwater/",
+        "url_add_visibility_sensor": true,
         "url_api_part": ""
     },
     "config_wise_marine": {
@@ -11108,6 +11110,7 @@
         },
         "type": "plone_rest_api",
         "url": "https://water.europa.eu/marine",
+        "url_add_visibility_sensor": true,
         "url_api_part": ""
     },
     "config_wise_new_freshwater": {
@@ -14579,10 +14582,6 @@
             "instrument": "http://rod.eionet.europa.eu/instruments/511",
             "label": "Packaging directive"
         },
-        "http://rod.eionet.europa.eu/obligations/670": {
-            "instrument": "http://rod.eionet.europa.eu/instruments/650",
-            "label": "Air Quality Directive IPR"
-        },
         "http://rod.eionet.europa.eu/obligations/671": {
             "instrument": "http://rod.eionet.europa.eu/instruments/650",
             "label": "Air Quality Directive IPR"
@@ -15309,7 +15308,7 @@
         },
         "http://rod.eionet.europa.eu/obligations/854": {
             "instrument": "http://rod.eionet.europa.eu/instruments/713",
-            "label": "Nature Restoration Law"
+            "label": "Nature Restoration Regulation"
         },
         "http://rod.eionet.europa.eu/obligations/855": {
             "instrument": "http://rod.eionet.europa.eu/instruments/714",
@@ -15454,6 +15453,22 @@
         "http://rod.eionet.europa.eu/obligations/893": {
             "instrument": "http://rod.eionet.europa.eu/instruments/516",
             "label": "Water Framework Directive (consolidated)"
+        },
+        "http://rod.eionet.europa.eu/obligations/894": {
+            "instrument": "http://rod.eionet.europa.eu/instruments/713",
+            "label": "Nature Restoration Regulation"
+        },
+        "http://rod.eionet.europa.eu/obligations/895": {
+            "instrument": "http://rod.eionet.europa.eu/instruments/713",
+            "label": "Nature Restoration Regulation"
+        },
+        "http://rod.eionet.europa.eu/obligations/896": {
+            "instrument": "http://rod.eionet.europa.eu/instruments/713",
+            "label": "Nature Restoration Regulation"
+        },
+        "http://rod.eionet.europa.eu/obligations/897": {
+            "instrument": "http://rod.eionet.europa.eu/instruments/713",
+            "label": "Nature Restoration Regulation"
         },
         "http://rod.eionet.europa.eu/obligations/9": {
             "instrument": "http://rod.eionet.europa.eu/instruments/500",

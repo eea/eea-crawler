@@ -1,7 +1,7 @@
 from airflow.models import Variable
 from airflow.decorators import dag, task
 from airflow.models import Variable
-from airflow.utils.dates import days_ago
+from datetime import datetime
 from lib.dagrun import trigger_dag
 from lib.plone_rest_api import request_with_retry
 import requests
@@ -61,8 +61,8 @@ def updateThemeTaxonomy():
 
 @dag(
     default_args=default_args,
-    start_date=days_ago(1),
-    schedule_interval="@daily",
+    start_date=datetime(2024, 1, 1),
+    schedule="@daily",
     description="theme taxonomy",
     tags=["theme taxonomy"],
 )

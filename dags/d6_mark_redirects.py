@@ -1,5 +1,5 @@
 from airflow.decorators import dag, task
-from airflow.utils.dates import days_ago
+from datetime import datetime
 
 import requests
 from lib import elastic
@@ -44,11 +44,11 @@ default_dag_params = {"item": "", "params": {"app": "global_search", "bulk_size"
 
 @dag(
     default_args=default_args,
-    start_date=days_ago(1),
+    start_date=datetime(2024, 1, 1),
     description="maintenance",
     tags=["maintenance"],
     catchup=False,
-    schedule_interval=None,
+    schedule=None,
 )
 def d6_mark_redirects(item=default_dag_params):
     xc_dag_params = dag_param_to_dict(item, default_dag_params)

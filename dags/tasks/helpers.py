@@ -1,13 +1,12 @@
-import collections
+import collections.abc
+import json
 from copy import deepcopy
-from airflow.decorators import task
-from urllib.parse import urlparse
-from lib.airflow_variables import get_variable, get_all_variables
-from airflow.utils.cli import get_dag
+from datetime import datetime
+from urllib.parse import quote, urlparse
 
-from airflow import settings
-from airflow.models import DagRun
-import pytz
+from airflow.decorators import task
+from lib.airflow_api import get_api_session
+from lib.airflow_variables import get_variable, get_all_variables
 
 def merge(dict1, dict2):
     """Return a new dictionary by merging two dictionaries recursively."""
@@ -15,7 +14,7 @@ def merge(dict1, dict2):
     result = deepcopy(dict1)
 
     for key, value in dict2.items():
-        if isinstance(value, collections.Mapping):
+        if isinstance(value, collections.abc.Mapping):
             result[key] = merge(result.get(key, {}), value)
         else:
             result[key] = deepcopy(dict2[key])
@@ -158,39 +157,54 @@ STATES = ["queued", 'running']
 DAGS = ["d1_sync", "d2_crawl_site", "d3_crawl_fetch_for_id", "d5_prepare_doc_for_searchui"]
 
 def get_app_identifier(appname):
-    session = settings.Session()
-
-    app_id =  f"|_{appname}_|"
+    base_url, session = get_api_session()
+    app_id = f"|_{appname}_|"
     total_cnt = 0
-    print(dir(session))
-    for dag in DAGS:
+
+    for dag_id in DAGS:
         for state in STATES:
-            query_as_string = f"""
-                SELECT count(dag_run.id)
-                FROM dag_run
-                WHERE dag_run.dag_id = '{dag}' AND dag_run.state = '{state}' AND dag_run.conf LIKE '%{app_id}%'
-                """
-            #print(query_as_string)
-            res = session.execute(query_as_string)
             cnt = 0
-            for row in res:
-                cnt = row[0]
-            print(f"Dag: {dag}, State: {state}, Cnt: {cnt}")
+            offset = 0
+            limit = 100
+            while True:
+                resp = session.get(
+                    f"{base_url}/api/v2/dags/{quote(dag_id, safe='')}/dagRuns",
+                    params={"state": [state], "limit": limit, "offset": offset},
+                    timeout=30,
+                )
+                if resp.status_code == 404:
+                    break
+                resp.raise_for_status()
+                dag_runs = resp.json().get("dag_runs", [])
+                for run in dag_runs:
+                    if app_id in json.dumps(run.get("conf") or {}):
+                        cnt += 1
+                if len(dag_runs) < limit:
+                    break
+                offset += limit
+            print(f"Dag: {dag_id}, State: {state}, Cnt: {cnt}")
             total_cnt += cnt
-    session.close()
+
     if total_cnt > 0:
         msg = f"WARNING: sync for {appname} already in progress"
         raise Exception(msg)
     return app_id
 
+
 def get_next_execution_date_for_dag(dag_id):
-    dag = get_dag(subdir='', dag_id =dag_id)
     try:
-        latest_execution_date = dag.get_latest_execution_date()
-        if latest_execution_date:
+        base_url, session = get_api_session()
+        resp = session.get(
+            f"{base_url}/api/v2/dags/{quote(dag_id, safe='')}",
+            timeout=30,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        next_run = data.get("next_dagrun_run_after") or data.get("next_dagrun_logical_date")
+        if next_run:
             print("NEXT EXECUTION")
-            this_execution_dttm = dag.following_schedule(latest_execution_date)
-            next_execution_dttm = dag.following_schedule(this_execution_dttm)
-        return (next_execution_dttm.strftime("%Y_%m_%d_%H_%M_%S"))
-    except:
-        return (-1)
+            dt = datetime.fromisoformat(next_run.replace("Z", "+00:00"))
+            return dt.strftime("%Y_%m_%d_%H_%M_%S")
+        return -1
+    except Exception:
+        return -1
